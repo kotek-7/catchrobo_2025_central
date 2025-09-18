@@ -5,6 +5,7 @@
 #include <memory>
 #include <ps5Controller.h>
 
+constexpr gpio_num_t LED_PIN = GPIO_NUM_32; // 動力表示LED
 constexpr auto CAN_READ_INTERVAL_MICROS = 10000;
 constexpr auto BT_READ_INTERVAL_MICROS = 10000;
 
@@ -12,6 +13,8 @@ auto can_communicator = std::make_unique<can::CanCommunicator>(); // 0x000のID�
 
 void setup() {
     Serial.begin(115200);
+    pinMode(LED_PIN, OUTPUT);
+    digitalWrite(LED_PIN, HIGH); // 動力表示LEDを点灯
 
     // 最上位層でtry-catchでエラーをキャッチすることで、エラーが発生した場合でもプログラムが停止しないようにする目論見
     // これでもなぜかときどきエラーでプログラム止まるのは謎
