@@ -6,7 +6,6 @@
 #include <ps5Controller.h>
 
 constexpr auto CAN_READ_INTERVAL_MICROS = 10000;
-constexpr auto CAN_WRITE_INTERVAL_MICROS = 10000;
 constexpr auto BT_READ_INTERVAL_MICROS = 10000;
 
 auto can_communicator = std::make_unique<can::CanCommunicator>(); // 0x000のID受信用
@@ -32,11 +31,7 @@ void setup() {
 
 void loop() {
     static auto last_can_read = micros();
-    static auto last_can_write = micros();
     static auto last_bt_read = micros();
-
-    static float motor_y_power = 0.0f; // y軸モーターの出力（-100.0〜100.0）
-    static float motor_x_power = 0.0f; // x軸モーターの出力（-100.0〜100.0）
 
     auto now = micros();
 
@@ -49,27 +44,88 @@ void loop() {
         last_can_read = now;
     }
 
-    if (now - last_can_write >= CAN_WRITE_INTERVAL_MICROS) {
-        last_can_write = now;
-
-        can_communicator->transmit(
-            can::CanTxMessageBuilder()
-                .set_dest(can::CanDest::dc_0)
-                .set_command(0x01)
-                .set_value(static_cast<int32_t>(motor_y_power * std::numeric_limits<int32_t>::max() / 100.0f))
-                .set_omake_0(0xAA)
-                .build());
-    }
-
     if (now - last_bt_read >= BT_READ_INTERVAL_MICROS) {
         last_bt_read = now;
 
         if (ps5.isConnected()) {
-            motor_y_power = static_cast<float>(ps5.RStickY()) * 30.0f / 128.0f;
-            Serial.print("Motor power: ");
+            // y軸制御
+            const int8_t l_stick_y = ps5.LStickY();
+            const int8_t cropped_l_stick_y = l_stick_y > 10 || l_stick_y < -10 ? l_stick_y : 0;
+            const float motor_y_power = static_cast<float>(cropped_l_stick_y) * 30.0f / 128.0f;
+            Serial.print("Motor power y: ");
             Serial.println(motor_y_power);
-        }
-    }
+            can_communicator->transmit(
+                can::CanTxMessageBuilder()
+                    .set_dest(can::CanDest::dcmd)
+                    .set_command(0x00) // 0x00はy軸モーター制御コマンド
+                    .set_value(static_cast<int32_t>(motor_y_power * std::numeric_limits<int32_t>::max() / 100.0f))
+                    .build());
 
-    delayMicroseconds(1);
+            // x軸制御
+            const int8_t l_stick_x = ps5.LStickX();
+            const int8_t cropped_l_stick_x = l_stick_x > 10 || l_stick_x < -10 ? l_stick_x : 0;
+            const float motor_x_power = static_cast<float>(cropped_l_stick_x) * 30.0f / 128.0f;
+            Serial.print("Motor power x: ");
+            Serial.println(motor_x_power);
+            can_communicator->transmit(
+                can::CanTxMessageBuilder()
+                    .set_dest(can::CanDest::dcmd)
+                    .set_command(0x01) // 0x01はx軸モーター制御コマンド
+                    .set_value(static_cast<int32_t>(motor_x_power * std::numeric_limits<int32_t>::max() / 100.0f))
+                    .build());
+
+            // ポンプ制御
+            if (ps5.L2()) {
+                const float pump_power = ps5.L2Value() / 255.0f * 100.0f; // R2ボタンでポンプ制御
+                Serial.print("Pump power: ");
+                Serial.println(pump_power);
+                can_communicator->transmit(
+                    can::CanTxMessageBuilder()
+                        .set_dest(can::CanDest::dcmd)
+                        .set_command(0x02) // 0x02はポンプ制御コマンド
+                        .set_value(static_cast<int32_t>(pump_power * std::numeric_limits<uint32_t>::max() / 100.0f))
+                        .build());
+            }
+
+            // Rスティック上でハンド上昇
+            if (ps5.RStickY() > 10) {
+                can_communicator->transmit(
+                    can::CanTxMessageBuilder()
+                        .set_dest(can::CanDest::svmd)
+                        .set_value(static_cast<uint32_t>(1.0f * std::numeric_limits<uint32_t>::max() / 270))
+                        .build());
+                Serial.println("Hand up command sent");
+            }
+
+            // Rスティック下でハンド下降
+            if (ps5.RStickY() < -10) {
+                can_communicator->transmit(
+                    can::CanTxMessageBuilder()
+                        .set_dest(can::CanDest::svmd)
+                        .set_value(static_cast<uint32_t>(270.0f * std::numeric_limits<uint32_t>::max() / 270))
+                        .build());
+                Serial.println("Hand down command sent");
+            }
+
+            // Circleボタンで電磁弁開
+            if (ps5.Circle()) {
+                can_communicator->transmit(can::CanTxMessageBuilder()
+                                               .set_dest(can::CanDest::slvd)
+                                               .set_command(0x00) // 電磁弁開
+                                               .build());
+                Serial.println("Solenoid valve open command sent");
+            }
+
+            // Crossボタンで電磁弁閉
+            if (ps5.Cross()) {
+                can_communicator->transmit(can::CanTxMessageBuilder()
+                                               .set_dest(can::CanDest::slvd)
+                                               .set_command(0x01) // 電磁弁閉
+                                               .build());
+                Serial.println("Solenoid valve close command sent");
+            }
+        }
+
+        delayMicroseconds(1);
+    }
 }
