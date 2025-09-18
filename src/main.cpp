@@ -77,16 +77,28 @@ void loop() {
                     .set_value(static_cast<int32_t>(motor_x_power * std::numeric_limits<int32_t>::max() / 100.0f))
                     .build());
 
-            // ポンプ制御
-            if (ps5.L2()) {
-                const float pump_power = ps5.L2Value() / 255.0f * 100.0f; // R2ボタンでポンプ制御
-                Serial.print("Pump power: ");
-                Serial.println(pump_power);
+            // コンベア制御
+            if (ps5.R1()) {
+                const float conveyor_power = 30.0f; // R1ボタンでコンベア正転
+                Serial.print("Conveyor power: ");
+                Serial.println(conveyor_power);
                 can_communicator->transmit(
                     can::CanTxMessageBuilder()
                         .set_dest(can::CanDest::dcmd)
-                        .set_command(0x02) // 0x02はポンプ制御コマンド
-                        .set_value(static_cast<int32_t>(pump_power * std::numeric_limits<uint32_t>::max() / 100.0f))
+                        .set_command(0x02) // 0x02はコンベア制御コマンド
+                        .set_value(static_cast<int32_t>(conveyor_power * std::numeric_limits<int32_t>::max() / 100.0f))
+                        .build());
+            }
+
+            if (ps5.L1()) {
+                const float conveyor_power = -30.0f; // L1ボタンでコンベア逆転
+                Serial.print("Conveyor power: ");
+                Serial.println(conveyor_power);
+                can_communicator->transmit(
+                    can::CanTxMessageBuilder()
+                        .set_dest(can::CanDest::dcmd)
+                        .set_command(0x02) // 0x02はコンベア制御コマンド
+                        .set_value(static_cast<int32_t>(conveyor_power * std::numeric_limits<int32_t>::max() / 100.0f))
                         .build());
             }
 
