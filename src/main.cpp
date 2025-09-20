@@ -35,6 +35,7 @@ void setup() {
 void loop() {
     static auto last_can_read = micros();
     static auto last_bt_read = micros();
+    static uint8_t conveyor_state = 0; // 0: 停止, 1: 右回転, 2: 左回転
 
     auto now = micros();
 
@@ -79,7 +80,21 @@ void loop() {
 
             // コンベア制御
             if (ps5.R1()) {
-                const float conveyor_power = 30.0f; // R1ボタンでコンベア正転
+                float conveyor_power = 0.0f;
+                if (conveyor_state == 0) {
+                    // 停止中なら正転
+                    conveyor_state = 1;
+                    conveyor_power = 30.0f;
+                } else if (conveyor_state == 1) {
+                    // すでに正転中なら停止
+                    conveyor_state = 0;
+                    conveyor_power = 0.0f;
+                } else if (conveyor_state == 2) {
+                    // 逆転中なら停止
+                    conveyor_state = 0;
+                    conveyor_power = 0.0f;
+                }
+
                 Serial.print("Conveyor power: ");
                 Serial.println(conveyor_power);
                 can_communicator->transmit(
@@ -91,15 +106,23 @@ void loop() {
             }
 
             if (ps5.L1()) {
-                const float conveyor_power = -30.0f; // L1ボタンでコンベア逆転
+                float conveyor_power = 0.0f;
+                if (conveyor_state == 0) {
+                    // 停止中なら逆転
+                    conveyor_state = 2;
+                    conveyor_power = -30.0f;
+                } else if (conveyor_state == 1) {
+                    // 正転中なら停止
+                    conveyor_state = 0;
+                    conveyor_power = 0.0f;
+                } else if (conveyor_state == 2) {
+                    // すでに逆転中なら停止
+                    conveyor_state = 0;
+                    conveyor_power = 0.0f;
+                }
+
                 Serial.print("Conveyor power: ");
                 Serial.println(conveyor_power);
-                can_communicator->transmit(
-                    can::CanTxMessageBuilder()
-                        .set_dest(can::CanDest::dcmd)
-                        .set_command(0x02) // 0x02はコンベア制御コマンド
-                        .set_value(static_cast<int32_t>(conveyor_power * std::numeric_limits<int32_t>::max() / 100.0f))
-                        .build());
             }
 
             // Rスティック上でハンド上昇
